@@ -21,6 +21,9 @@
 #include <uxr/agent/transport/Server.hpp>
 #include <uxr/agent/utils/Time.hpp>
 
+#include <cstdint>
+#include <cstdio>
+
 #include <uxr/agent/transport/endpoint/IPv4EndPoint.hpp>
 #include <uxr/agent/transport/endpoint/IPv6EndPoint.hpp>
 #include <uxr/agent/transport/endpoint/CanEndPoint.hpp>
@@ -826,6 +829,25 @@ bool Processor<EndPoint>::read_data_callback(
     data_payload.request_id(cb_args.request_id);
     data_payload.object_id(cb_args.object_id);
     data_payload.data().serialized_data(buffer);
+
+    /* A DATA submessage states its length in 16 bits, and the reliable
+     * stream's fragmenter counts the bytes it has sent in 16 bits too. A
+     * sample whose submessage is longer than 65,535 bytes cannot be sent: the
+     * fragmenter's count wraps, and the sample never finishes, while the
+     * reader task retries a failed write forever, so that client then gets
+     * nothing else from this session. Drop the sample instead, say so on
+     * stderr (whatever the logger profile), and report it as handled so the
+     * reader moves on to the next one. */
+    const size_t submessage_size = data_payload.getCdrSerializedSize();
+    if (submessage_size > UINT16_MAX)
+    {
+        std::fprintf(stderr,
+                "[xrce-agent] dropped a sample for client 0x%08X: its DATA submessage is %zu bytes, "
+                "over the 65535 a submessage length can state\n",
+                static_cast<unsigned>(conversion::clientkey_to_raw(cb_args.client_key)),
+                submessage_size);
+        return true;
+    }
 
     OutputPacket<EndPoint> output_packet;
     if (server_.get_endpoint(conversion::clientkey_to_raw(cb_args.client_key), output_packet.destination))
