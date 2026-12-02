@@ -838,12 +838,17 @@ bool Processor<EndPoint>::read_data_callback(
      * nothing else from this session. Drop the sample instead, say so on
      * stderr (whatever the logger profile), and report it as handled so the
      * reader moves on to the next one. */
-    const size_t submessage_size = data_payload.getCdrSerializedSize();
+    /* The reliable stream counts the submessage together with its 4-byte
+     * subheader (push_submessage), so that sum is what must fit 16 bits: a
+     * payload of 65,532 to 65,535 bytes fits the length field and still wraps
+     * the fragmenter. */
+    const size_t submessage_size = data_payload.getCdrSerializedSize()
+            + dds::xrce::SubmessageHeader().getCdrSerializedSize();
     if (submessage_size > UINT16_MAX)
     {
         std::fprintf(stderr,
-                "[xrce-agent] dropped a sample for client 0x%08X: its DATA submessage is %zu bytes, "
-                "over the 65535 a submessage length can state\n",
+                "[xrce-agent] dropped a sample for client 0x%08X: its DATA submessage is %zu bytes "
+                "with its subheader, over the 65535 the reliable stream can count\n",
                 static_cast<unsigned>(conversion::clientkey_to_raw(cb_args.client_key)),
                 submessage_size);
         return true;
