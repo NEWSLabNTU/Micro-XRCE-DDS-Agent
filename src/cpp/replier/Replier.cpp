@@ -76,6 +76,10 @@ Replier::Replier(
 
 Replier::~Replier()
 {
+    // Stop the read thread before the middleware entity goes: it is reading
+    // through a pointer to that entity, and DataReader::~DataReader stops first
+    // for the same reason.
+    reader_.stop_reading();
     proxy_client_->get_middleware().delete_replier(get_raw_id());
 }
 
